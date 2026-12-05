@@ -1,15 +1,22 @@
 package ro.damaris.menubuilder.models;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Transient;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+@Entity
 @Getter
 @Setter
 @NoArgsConstructor
 public class DrinkPhotoProxy extends BaseElement {
 
     private String imageUrl;
+
+    @Transient
+    @JsonIgnore
     private DrinkPhoto realPhoto;
 
     public DrinkPhotoProxy(String imageUrl) {
