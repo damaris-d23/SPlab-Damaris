@@ -1,0 +1,35 @@
+Titlu proiect: Specialty Coffee & Cocktail Menu Builder
+
+1. Descriere generală
+Aplicație web cu RESTful API în Spring Boot pentru crearea, gestionarea și analiza meniurilor de cafea de specialitate și cocktailuri, modelate sub forma unei structuri arborescente. Utilizatorul poate organiza meniurile pe categorii, subcategorii, băuturi și detalii individuale, poate vizualiza întreaga ierarhie și poate genera automat statistici.
+
+2. Structura arborescentă a datelor (Composite Pattern)
+Menu -> Category (-> SubCategory) -> Drink -> [FlavorNote, DrinkPhoto, Price (RON), NutritionAndPrep (Calorii / Timp preparare min)]
+
+- Noduri compuse (Composite):
+  * Menu (nodul rădăcină, ex: „Meniu de Iarnă”)
+  * Category / SubCategory (ex: „Espresso Bar”, „Iced Coffee”, „Signature Cocktails”)
+  * Drink (ex: „Flat White”, „Espresso Martini”)
+- Noduri frunză (Leaf):
+  * FlavorNote (descriere / note de degustare, cu formatare configurabilă prin Strategy)
+  * DrinkPhoto (URL/nume imagine, cu încărcare întârziată prin Proxy)
+  * Price (preț în RON)
+  * NutritionAndPrep (număr de calorii în kcal și timp estimat de preparare în minute)
+
+3. Funcționalități principale
+- <add>: Crearea de meniuri, adăugarea de categorii/băuturi la orice nivel al arborelui și atașarea detaliilor-frunză prin endpoint-uri REST (POST).
+- <view>: Parcurgerea și afișarea structurii ierarhice complete a unui meniu sau a unei categorii (GET), folosind șabloanele Visitor și Strategy.
+- <summary>: Calcularea automată a statisticilor pentru un meniu sau o categorie (număr total de categorii și băuturi, preț mediu/minim/maxim, media caloriilor, timp total/mediu de preparare) folosind un Visitor (GET).
+
+4. Șabloane de proiectare și arhitectură
+- Composite: Gestionarea uniformă a structurii de arbore printr-o ierarhie de bază (BaseElement).
+- Visitor: Operații decuplate de model pentru afișare (<view>) și calcul de statistici (<summary>).
+- Proxy: Virtual Proxy (ImageProxy) pentru încărcarea la cerere a imaginilor băuturilor.
+- Strategy: Strategii interschimbabile de formatare pentru notele de degustare.
+- Observer (SSE): Notificări în timp real către interfața web prin Server-Sent Events la adăugarea de elemente noi.
+- Adapter: Abstractizarea stratului de persistență peste Spring Data JPA.
+
+5. Tehnologii folosite
+- Backend: Java 17, Spring Boot (Spring Web, Spring Data JPA, Lombok), Gradle
+- Bază de date: H2 Embedded Database
+- Frontend: Interfață web simplă în HTML5, CSS3 și JavaScript (în src/main/resources/static/), conectată la REST API și SSE.
