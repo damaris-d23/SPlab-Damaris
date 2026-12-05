@@ -32,4 +32,4 @@ Menu -> Category (-> SubCategory) -> Drink -> [FlavorNote, DrinkPhoto, Price (RO
 5. Tehnologii folosite
 - Backend: Java 17, Spring Boot (Spring Web, Spring Data JPA, Lombok), Gradle
 - Bază de date: H2 Embedded Database
-- Frontend: Interfață web simplă în HTML5, CSS3 și JavaScript (în src/main/resources/static/), conectată la REST API și SSE.
+- Frontend: Interfață web în HTML5, CSS3 și JavaScript (în src/main/resources/static/), conectată la REST API și SSE.
