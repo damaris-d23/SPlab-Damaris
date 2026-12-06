@@ -6,6 +6,7 @@ import jakarta.persistence.Transient;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import ro.damaris.menubuilder.visitors.MenuVisitor;
 
 @Entity
 @Getter
@@ -33,5 +34,10 @@ public class DrinkPhotoProxy extends BaseElement {
     @Override
     public void print(String indent) {
         loadPhoto().print(indent);
+    }
+
+    @Override
+    public void accept(MenuVisitor visitor) {
+        visitor.visit(this);
     }
 }

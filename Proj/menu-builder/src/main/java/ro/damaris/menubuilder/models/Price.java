@@ -4,6 +4,7 @@ import jakarta.persistence.Entity;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import ro.damaris.menubuilder.visitors.MenuVisitor;
 
 import java.util.Locale;
 
@@ -28,5 +29,10 @@ public class Price extends BaseElement {
     @Override
     public void print(String indent) {
         System.out.printf(Locale.US, "%sPrice: %.2f %s%n", indent, amount, currency);
+    }
+
+    @Override
+    public void accept(MenuVisitor visitor) {
+        visitor.visit(this);
     }
 }

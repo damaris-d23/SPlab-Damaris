@@ -11,6 +11,7 @@ import jakarta.persistence.InheritanceType;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import ro.damaris.menubuilder.visitors.MenuVisitor;
 
 @Entity
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
@@ -38,4 +39,6 @@ public abstract class BaseElement {
     }
 
     public abstract void print(String indent);
+
+    public abstract void accept(MenuVisitor visitor);
 }
