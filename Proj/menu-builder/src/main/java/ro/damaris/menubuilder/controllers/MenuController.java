@@ -27,6 +27,7 @@ import ro.damaris.menubuilder.models.NutritionAndPrep;
 import ro.damaris.menubuilder.models.Price;
 import ro.damaris.menubuilder.observer.MenuSubject;
 import ro.damaris.menubuilder.persistence.CrudRepositoryAdapter;
+import ro.damaris.menubuilder.visitors.MenuSummaryVisitor;
 import ro.damaris.menubuilder.visitors.RenderMenuVisitor;
 
 import java.util.List;
@@ -90,6 +91,34 @@ public class MenuController {
         }
 
         RenderMenuVisitor visitor = new RenderMenuVisitor();
+        elementOpt.get().accept(visitor);
+        return ResponseEntity.ok(visitor.toResponse());
+    }
+
+    @GetMapping("/{id}/summary")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> summarizeMenu(@PathVariable Long id) {
+        Optional<Menu> menuOpt = menuRepositoryAdapter.findById(id);
+        if (menuOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "Meniul cu id " + id + " nu a fost găsit."));
+        }
+
+        MenuSummaryVisitor visitor = new MenuSummaryVisitor();
+        menuOpt.get().accept(visitor);
+        return ResponseEntity.ok(visitor.toResponse());
+    }
+
+    @GetMapping("/nodes/{nodeId}/summary")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> summarizeNode(@PathVariable Long nodeId) {
+        Optional<BaseElement> elementOpt = baseElementRepositoryAdapter.findById(nodeId);
+        if (elementOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "Nodul cu id " + nodeId + " nu a fost găsit."));
+        }
+
+        MenuSummaryVisitor visitor = new MenuSummaryVisitor();
         elementOpt.get().accept(visitor);
         return ResponseEntity.ok(visitor.toResponse());
     }
