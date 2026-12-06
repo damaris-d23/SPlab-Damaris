@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Specialty Coffee &amp; Cocktail Menu Builder</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-top">
+            <div class="brand">
+                <div class="brand-emblem" aria-hidden="true">&#9749;</div>
+                <div>
+                    <h1>Specialty Coffee &amp; Cocktail Menu Builder</h1>
+                    <p class="subtitle">Composite · Strategy · Virtual Proxy · Visitor · Observer (SSE)</p>
+                </div>
+            </div>
+            <div id="sse-status" class="sse-pill sse-connecting" title="Conexiune Server-Sent Events (/api/menus-sse)">
+                <span class="sse-dot"></span>
+                <span id="sse-status-text">SSE: Conectare...</span>
+            </div>
+        </div>
+
+        <div class="header-toolbar">
+            <div class="toolbar-group menu-picker-group">
+                <label for="menu-select">Meniu activ</label>
+                <div class="select-wrap">
+                    <select id="menu-select" aria-label="Selectează meniul activ">
+                        <option value="">— Niciun meniu disponibil —</option>
+                    </select>
+                </div>
+            </div>
+
+            <form id="create-menu-form" class="toolbar-group create-menu-form">
+                <label for="new-menu-name">Meniu nou</label>
+                <div class="inline-form">
+                    <input
+                        id="new-menu-name"
+                        type="text"
+                        placeholder="ex. Meniu de Iarnă"
+                        autocomplete="off"
+                        required
+                    >
+                    <button type="submit" class="btn btn-primary">+ Creează Meniu</button>
+                </div>
+            </form>
+
+            <div class="toolbar-group toolbar-actions">
+                <button id="btn-demo" type="button" class="btn btn-gold">
+                    &#10024; Încarcă Meniu Demo
+                </button>
+            </div>
+        </div>
+
+        <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </header>
+
+    <main class="workspace-grid">
+        <!-- ZONA 1: <add> -->
+        <section class="panel panel-add" aria-labelledby="heading-add">
+            <div class="panel-header">
+                <div>
+                    <span class="panel-tag">&lt;add&gt;</span>
+                    <h2 id="heading-add">Adaugă Elemente</h2>
+                </div>
+            </div>
+
+            <div class="panel-body">
+                <div class="form-field">
+                    <label for="parent-select">Nod părinte (Menu / Category / Drink)</label>
+                    <select id="parent-select">
+                        <option value="">— Selectează un meniu mai întâi —</option>
+                    </select>
+                    <p class="field-hint">
+                        Sfat: poți face click direct pe orice <strong>Menu</strong>, <strong>Category</strong> sau <strong>Drink</strong> din arbore pentru selecție automată.
+                    </p>
+                </div>
+
+                <div class="form-field">
+                    <span class="field-label">Tip element de adăugat</span>
+                    <div id="node-type-tabs" class="type-grid" role="tablist" aria-label="Tip element">
+                        <button type="button" class="type-btn active" data-type="category" role="tab" aria-selected="true">Category</button>
+                        <button type="button" class="type-btn" data-type="drink" role="tab" aria-selected="false">Drink</button>
+                        <button type="button" class="type-btn" data-type="flavor-note" role="tab" aria-selected="false">FlavorNote</button>
+                        <button type="button" class="type-btn" data-type="photo" role="tab" aria-selected="false">DrinkPhoto</button>
+                        <button type="button" class="type-btn" data-type="price" role="tab" aria-selected="false">Price</button>
+                        <button type="button" class="type-btn" data-type="nutrition" role="tab" aria-selected="false">Nutrition</button>
+                    </div>
+                </div>
+
+                <form id="add-node-form" class="add-form" novalidate>
+                    <!-- Category / Drink -->
+                    <div id="fields-section" class="dynamic-fields">
+                        <div class="form-field">
+                            <label id="section-name-label" for="input-section-name">Nume categorie</label>
+                            <input
+                                id="input-section-name"
+                                type="text"
+                                placeholder="ex. Espresso Bar"
+                                autocomplete="off"
+                            >
+                        </div>
+                    </div>
+
+                    <!-- FlavorNote -->
+                    <div id="fields-flavor-note" class="dynamic-fields hidden">
+                        <div class="form-field">
+                            <label for="input-flavor-text">Descriere / Notă de aromă</label>
+                            <textarea
+                                id="input-flavor-text"
+                                rows="3"
+                                placeholder="ex. Note calde de scorțișoară, portocală și ciocolată neagră"
+                            ></textarea>
+                        </div>
+                        <div class="form-field">
+                            <label for="input-flavor-format">Strategie formatare (FormatStrategy)</label>
+                            <select id="input-flavor-format">
+                                <option value="NONE">NONE — text simplu</option>
+                                <option value="QUOTE">QUOTE — încadrat în « ... »</option>
+                                <option value="UPPERCASE">UPPERCASE — MAJUSCULE</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- DrinkPhoto (DrinkPhotoProxy) -->
+                    <div id="fields-photo" class="dynamic-fields hidden">
+                        <div class="form-field">
+                            <label for="input-photo-url">URL imagine (Virtual Proxy)</label>
+                            <input
+                                id="input-photo-url"
+                                type="url"
+                                placeholder="https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=400"
+                                autocomplete="off"
+                            >
+                        </div>
+                    </div>
+
+                    <!-- Price -->
+                    <div id="fields-price" class="dynamic-fields hidden">
+                        <div class="field-row">
+                            <div class="form-field">
+                                <label for="input-price-amount">Preț</label>
+                                <input
+                                    id="input-price-amount"
+                                    type="number"
+                                    step="0.50"
+                                    min="0"
+                                    placeholder="18.50"
+                                >
+                            </div>
+                            <div class="form-field">
+                                <label for="input-price-currency">Monedă</label>
+                                <input
+                                    id="input-price-currency"
+                                    type="text"
+                                    value="RON"
+                                    maxlength="10"
+                                    placeholder="RON"
+                                >
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- NutritionAndPrep -->
+                    <div id="fields-nutrition" class="dynamic-fields hidden">
+                        <div class="field-row">
+                            <div class="form-field">
+                                <label for="input-nutrition-calories">Calorii (kcal)</label>
+                                <input
+                                    id="input-nutrition-calories"
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    placeholder="120"
+                                >
+                            </div>
+                            <div class="form-field">
+                                <label for="input-nutrition-prep">Timp preparare (min)</label>
+                                <input
+                                    id="input-nutrition-prep"
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    placeholder="4"
+                                >
+                            </div>
+                        </div>
+                    </div>
+
+                    <button id="btn-submit-node" type="submit" class="btn btn-primary btn-full">
+                        Adaugă în arbore
+                    </button>
+                </form>
+
+                <div id="add-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+            </div>
+        </section>
+
+        <!-- ZONA 2: <view> -->
+        <section class="panel panel-view" aria-labelledby="heading-view">
+            <div class="panel-header panel-header-split">
+                <div>
+                    <span class="panel-tag">&lt;view&gt;</span>
+                    <h2 id="heading-view">Structură Meniu</h2>
+                </div>
+                <div class="view-controls">
+                    <div class="segmented-control" role="tablist" aria-label="Mod afișare">
+                        <button id="tab-tree" type="button" class="seg-btn active" role="tab" aria-selected="true">
+                            Vizualizare Arbore
+                        </button>
+                        <button id="tab-text" type="button" class="seg-btn" role="tab" aria-selected="false">
+                            Text Randat
+                        </button>
+                    </div>
+                    <button id="btn-refresh-view" type="button" class="btn btn-ghost" title="Reîncarcă meniul activ">
+                        &#8635;
+                    </button>
+                </div>
+            </div>
+
+            <div class="panel-body">
+                <div id="view-empty" class="empty-state">
+                    <div class="empty-icon" aria-hidden="true">&#127864;</div>
+                    <h3>Niciun meniu selectat</h3>
+                    <p>Creează un meniu nou din bara de sus sau apasă <strong>„Încarcă Meniu Demo”</strong> pentru a vedea instant structura arborescentă.</p>
+                </div>
+
+                <div id="tree-container" class="tree-container hidden"></div>
+
+                <div id="text-container" class="text-container hidden">
+                    <div class="rendered-header">
+                        <span>Ieșire <code>RenderMenuVisitor.getRenderedText()</code></span>
+                        <button id="btn-copy-text" type="button" class="btn btn-ghost btn-sm">Copiază text</button>
+                    </div>
+                    <pre id="rendered-text-pre" class="rendered-pre"></pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- ZONA 3: <summary> + SSE -->
+        <aside class="right-column">
+            <section class="panel panel-summary" aria-labelledby="heading-summary">
+                <div class="panel-header panel-header-split">
+                    <div>
+                        <span class="panel-tag">&lt;summary&gt;</span>
+                        <h2 id="heading-summary">Statistici Meniu</h2>
+                    </div>
+                    <button id="btn-reset-summary" type="button" class="btn btn-ghost btn-sm hidden">
+                        Tot meniul
+                    </button>
+                </div>
+
+                <div class="panel-body">
+                    <div id="summary-scope" class="summary-scope hidden">
+                        <span id="summary-scope-badge" class="badge badge-gold"></span>
+                        <span id="summary-scope-name" class="scope-name"></span>
+                    </div>
+
+                    <div id="summary-empty" class="empty-state empty-state-sm">
+                        <p>Selectează un meniu sau un nod pentru a calcula statisticile prin <code>MenuSummaryVisitor</code>.</p>
+                    </div>
+
+                    <div id="summary-content" class="summary-content hidden">
+                        <div class="kpi-grid">
+                            <div class="kpi-card">
+                                <span class="kpi-label">Categorii</span>
+                                <strong id="stat-categories" class="kpi-value">0</strong>
+                            </div>
+                            <div class="kpi-card">
+                                <span class="kpi-label">Băuturi</span>
+                                <strong id="stat-drinks" class="kpi-value">0</strong>
+                            </div>
+                            <div class="kpi-card">
+                                <span class="kpi-label">Noduri totale</span>
+                                <strong id="stat-nodes" class="kpi-value">0</strong>
+                                <span id="stat-leaves-sub" class="kpi-sub">0 note · 0 poze</span>
+                            </div>
+                            <div class="kpi-card kpi-card-accent">
+                                <span class="kpi-label">Preț mediu</span>
+                                <strong id="stat-avg-price" class="kpi-value">0.00 RON</strong>
+                                <span id="stat-price-range" class="kpi-sub">Min 0.00 · Max 0.00</span>
+                                <span id="stat-total-price" class="kpi-sub">Total: 0.00 RON</span>
+                            </div>
+                            <div class="kpi-card">
+                                <span class="kpi-label">Calorii medii</span>
+                                <strong id="stat-avg-calories" class="kpi-value">0 kcal</strong>
+                                <span id="stat-total-calories" class="kpi-sub">Total: 0 kcal</span>
+                            </div>
+                            <div class="kpi-card">
+                                <span class="kpi-label">Timp mediu prep.</span>
+                                <strong id="stat-avg-prep" class="kpi-value">0 min</strong>
+                                <span id="stat-total-prep" class="kpi-sub">Total: 0 min</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel panel-sse" aria-labelledby="heading-sse">
+                <div class="panel-header panel-header-split">
+                    <div>
+                        <span class="panel-tag panel-tag-live">Observer · SSE</span>
+                        <h2 id="heading-sse">Activitate Live</h2>
+                    </div>
+                    <button id="btn-clear-sse" type="button" class="btn btn-ghost btn-sm">Curăță</button>
+                </div>
+
+                <div class="panel-body">
+                    <ul id="sse-feed" class="sse-feed">
+                        <li class="sse-placeholder">Se așteaptă evenimente din <code>/api/menus-sse</code>...</li>
+                    </ul>
+                </div>
+            </section>
+        </aside>
+    </main>
+
+    <script src="app.js" defer></script>
+</body>
+</html>
