@@ -3,6 +3,7 @@ package ro.damaris.menubuilder.controllers;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,6 +14,7 @@ import ro.damaris.menubuilder.dto.CreateNutritionRequest;
 import ro.damaris.menubuilder.dto.CreatePhotoRequest;
 import ro.damaris.menubuilder.dto.CreatePriceRequest;
 import ro.damaris.menubuilder.dto.CreateSectionRequest;
+import ro.damaris.menubuilder.dto.MenuListItemDto;
 import ro.damaris.menubuilder.dto.NodeResponse;
 import ro.damaris.menubuilder.models.BaseElement;
 import ro.damaris.menubuilder.models.Category;
@@ -25,7 +27,9 @@ import ro.damaris.menubuilder.models.NutritionAndPrep;
 import ro.damaris.menubuilder.models.Price;
 import ro.damaris.menubuilder.observer.MenuSubject;
 import ro.damaris.menubuilder.persistence.CrudRepositoryAdapter;
+import ro.damaris.menubuilder.visitors.RenderMenuVisitor;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -47,6 +51,47 @@ public class MenuController {
         this.menuRepositoryAdapter = menuRepositoryAdapter;
         this.baseElementRepositoryAdapter = baseElementRepositoryAdapter;
         this.menuSubject = menuSubject;
+    }
+
+    @GetMapping
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<MenuListItemDto>> listMenus() {
+        List<MenuListItemDto> menus = menuRepositoryAdapter.findAll().stream()
+                .map(menu -> new MenuListItemDto(
+                        menu.getId(),
+                        menu.getName(),
+                        menu.getChildren() != null ? menu.getChildren().size() : 0
+                ))
+                .toList();
+        return ResponseEntity.ok(menus);
+    }
+
+    @GetMapping("/{id}/view")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> viewMenu(@PathVariable Long id) {
+        Optional<Menu> menuOpt = menuRepositoryAdapter.findById(id);
+        if (menuOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "Meniul cu id " + id + " nu a fost găsit."));
+        }
+
+        RenderMenuVisitor visitor = new RenderMenuVisitor();
+        menuOpt.get().accept(visitor);
+        return ResponseEntity.ok(visitor.toResponse());
+    }
+
+    @GetMapping("/nodes/{nodeId}/view")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> viewNode(@PathVariable Long nodeId) {
+        Optional<BaseElement> elementOpt = baseElementRepositoryAdapter.findById(nodeId);
+        if (elementOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "Nodul cu id " + nodeId + " nu a fost găsit."));
+        }
+
+        RenderMenuVisitor visitor = new RenderMenuVisitor();
+        elementOpt.get().accept(visitor);
+        return ResponseEntity.ok(visitor.toResponse());
     }
 
     @PostMapping

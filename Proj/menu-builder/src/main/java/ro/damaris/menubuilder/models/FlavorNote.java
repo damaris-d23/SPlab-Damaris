@@ -9,6 +9,7 @@ import lombok.Setter;
 import ro.damaris.menubuilder.strategies.FormatStrategy;
 import ro.damaris.menubuilder.strategies.QuoteFormatStrategy;
 import ro.damaris.menubuilder.strategies.UppercaseFormatStrategy;
+import ro.damaris.menubuilder.visitors.MenuVisitor;
 
 @Entity
 @Getter
@@ -81,5 +82,10 @@ public class FlavorNote extends BaseElement {
     @Override
     public void print(String indent) {
         System.out.println(indent + "FlavorNote: " + getFormattedText());
+    }
+
+    @Override
+    public void accept(MenuVisitor visitor) {
+        visitor.visit(this);
     }
 }

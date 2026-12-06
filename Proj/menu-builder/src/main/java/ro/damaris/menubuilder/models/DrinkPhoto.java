@@ -4,6 +4,7 @@ import jakarta.persistence.Entity;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import ro.damaris.menubuilder.visitors.MenuVisitor;
 
 import java.util.concurrent.TimeUnit;
 
@@ -33,5 +34,10 @@ public class DrinkPhoto extends BaseElement {
     @Override
     public void print(String indent) {
         System.out.println(indent + "DrinkPhoto: " + imageUrl);
+    }
+
+    @Override
+    public void accept(MenuVisitor visitor) {
+        visitor.visit(this);
     }
 }

@@ -4,6 +4,7 @@ import jakarta.persistence.Entity;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import ro.damaris.menubuilder.visitors.MenuVisitor;
 
 @Entity
 @Getter
@@ -22,5 +23,10 @@ public class NutritionAndPrep extends BaseElement {
     @Override
     public void print(String indent) {
         System.out.println(indent + "NutritionAndPrep: " + calories + " kcal, " + prepTimeMinutes + " min");
+    }
+
+    @Override
+    public void accept(MenuVisitor visitor) {
+        visitor.visit(this);
     }
 }
