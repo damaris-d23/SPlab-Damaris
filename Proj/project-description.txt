@@ -1,35 +1,49 @@
-Titlu proiect: Specialty Coffee & Cocktail Menu Builder
+PROIECT INDIVIDUAL - SABLOANE DE PROIECTARE
+Tema: Specialty Coffee & Cocktail Menu Builder
 
-1. Descriere generală
-Aplicație web cu RESTful API în Spring Boot pentru crearea, gestionarea și analiza meniurilor de cafea de specialitate și cocktailuri, modelate sub forma unei structuri arborescente. Utilizatorul poate organiza meniurile pe categorii, subcategorii, băuturi și detalii individuale, poate vizualiza întreaga ierarhie și poate genera automat statistici.
+1. DESCRIERE GENERALA
+Aplicatie web Spring Boot pentru construirea, vizualizarea si analizarea meniurilor de cafea de specialitate si cocktailuri, organizate intr-o structura arborescenta persistata in baza de date.
 
-2. Structura arborescentă a datelor (Composite Pattern)
-Menu -> Category (-> SubCategory) -> Drink -> [FlavorNote, DrinkPhoto, Price (RON), NutritionAndPrep (Calorii / Timp preparare min)]
+2. STRUCTURA DE ARBORE (COMPOSITE)
+Menu -> Category (si subcategorii) -> Drink -> [
+  - FlavorNote (note de degustare cu formatare dinamica)
+  - DrinkPhoto / DrinkPhotoProxy (referinta imagine gestionata prin Virtual Proxy)
+  - Price (pret + moneda, implicit RON)
+  - NutritionAndPrep (calorii si timp estimat de preparare in minute)
+]
 
-- Noduri compuse (Composite):
-  * Menu (nodul rădăcină, ex: „Meniu de Iarnă”)
-  * Category / SubCategory (ex: „Espresso Bar”, „Iced Coffee”, „Signature Cocktails”)
-  * Drink (ex: „Flat White”, „Espresso Martini”)
-- Noduri frunză (Leaf):
-  * FlavorNote (descriere / note de degustare, cu formatare configurabilă prin Strategy)
-  * DrinkPhoto (URL/nume imagine, cu încărcare întârziată prin Proxy)
-  * Price (preț în RON)
-  * NutritionAndPrep (număr de calorii în kcal și timp estimat de preparare în minute)
+3. FUNCTIONALITATI PRINCIPALE & REST API (/api/menus)
+- <add> (POST):
+  * POST /api/menus - creeaza un meniu nou
+  * POST /api/menus/nodes/{parentId}/categories - adauga o categorie intr-un nod compus
+  * POST /api/menus/nodes/{parentId}/drinks - adauga o bautura intr-o categorie sau meniu
+  * POST /api/menus/nodes/{drinkId}/flavor-notes - adauga o nota de degustare (formatType: NONE, QUOTE, UPPERCASE)
+  * POST /api/menus/nodes/{drinkId}/photos - adauga o referinta foto (DrinkPhotoProxy)
+  * POST /api/menus/nodes/{drinkId}/prices - adauga pretul bauturii
+  * POST /api/menus/nodes/{drinkId}/nutrition - adauga calorii si timp de preparare
+- <view> (GET):
+  * GET /api/menus - listeaza meniurile existente
+  * GET /api/menus/{id}/view - returneaza arborele complet (JSON + text randat indentat) prin RenderMenuVisitor
+  * GET /api/menus/nodes/{nodeId}/view - returneaza vizualizarea oricarui subarbore
+- <summary> (GET):
+  * GET /api/menus/{id}/summary - calculeaza statistici pe intregul meniu prin MenuSummaryVisitor (numar categorii, bauturi, noduri, pret mediu/min/max, calorii medii/totale, timp mediu/total de preparare)
+  * GET /api/menus/nodes/{nodeId}/summary - calculeaza statisticile pentru un singur subarbore (ex: o categorie sau o bautura)
+- Actualizari live (SSE):
+  * GET /api/menus-sse - stream Server-Sent Events care notifica interfata web la fiecare adaugare
 
-3. Funcționalități principale
-- <add>: Crearea de meniuri, adăugarea de categorii/băuturi la orice nivel al arborelui și atașarea detaliilor-frunză prin endpoint-uri REST (POST).
-- <view>: Parcurgerea și afișarea structurii ierarhice complete a unui meniu sau a unei categorii (GET), folosind șabloanele Visitor și Strategy.
-- <summary>: Calcularea automată a statisticilor pentru un meniu sau o categorie (număr total de categorii și băuturi, preț mediu/minim/maxim, media caloriilor, timp total/mediu de preparare) folosind un Visitor (GET).
+4. SABLOANE DE PROIECTARE UTILIZATE
+- Composite (models): BaseElement, MenuSection, Menu, Category, Drink si nodurile frunza, tratate uniform.
+- Visitor (visitors): MenuVisitor implementat de RenderMenuVisitor (<view>) si MenuSummaryVisitor (<summary>).
+- Virtual Proxy (models/DrinkPhotoProxy): realPhoto este @Transient si se incarca abia la randare (<view>), fiind ocolit la calculul statisticilor (<summary>).
+- Strategy (strategies): FormatStrategy (UppercaseFormatStrategy, QuoteFormatStrategy) pentru FlavorNote, reconstruita automat la citirea din DB pe baza campului formatType.
+- Observer + SSE (observer): MenuSubject si SseObserver notifica in timp real clientii conectati la /api/menus-sse.
+- Adapter (persistence): CrudRepositoryAdapter, MenuRepositoryAdapter si BaseElementRepositoryAdapter peste Spring Data JPA.
 
-4. Șabloane de proiectare și arhitectură
-- Composite: Gestionarea uniformă a structurii de arbore printr-o ierarhie de bază (BaseElement).
-- Visitor: Operații decuplate de model pentru afișare (<view>) și calcul de statistici (<summary>).
-- Proxy: Virtual Proxy (ImageProxy) pentru încărcarea la cerere a imaginilor băuturilor.
-- Strategy: Strategii interschimbabile de formatare pentru notele de degustare.
-- Observer (SSE): Notificări în timp real către interfața web prin Server-Sent Events la adăugarea de elemente noi.
-- Adapter: Abstractizarea stratului de persistență peste Spring Data JPA.
+5. TEHNOLOGII SI ARHITECTURA
+- Backend: Java 17, Spring Boot 3, Gradle, Lombok, Spring Web, Spring Data JPA.
+- Baza de date: H2 embedded persistata in fisier (jdbc:h2:file:~/h2db/menudb), mapare SINGLE_TABLE pe tabela BaseElement cu coloana discriminator element_type si legatura parent_id (CascadeType.ALL).
+- Frontend: Interfata web simpla si curata in HTML5, CSS3 si Vanilla JavaScript (src/main/resources/static/), fara framework-uri sau imagini externe, cu buton de generare Meniu Demo, formular contextual de adaugare, afisare arbore / text randat, statistici si log live SSE.
+- Testare: Suite de teste de integrare Spring Boot / MockMvc pentru <add>, <view> si <summary>.
 
-5. Tehnologii folosite
-- Backend: Java 17, Spring Boot (Spring Web, Spring Data JPA, Lombok), Gradle
-- Bază de date: H2 Embedded Database
-- Frontend: Interfață web în HTML5, CSS3 și JavaScript (în src/main/resources/static/), conectată la REST API și SSE.
+6. ORGANIZARE GIT
+Dezvoltare pe branch-uri separate per functionalitati (proj-setup, proj-tree-model, proj-func-add, proj-func-view, proj-func-summary, proj-web-ui si iteratiile de UI), integrate in main prin merge commits (--no-ff).
