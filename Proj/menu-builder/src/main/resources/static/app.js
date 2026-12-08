@@ -3,48 +3,29 @@
 
     const API_BASE = "/api/menus";
     const SSE_URL = "/api/menus-sse";
-    const MAX_SSE_ITEMS = 25;
-
-    const TYPE_LABELS = {
-        Menu: "Meniu",
-        Category: "Categorie",
-        Drink: "Băutură",
-        FlavorNote: "Notă degustare",
-        DrinkPhotoProxy: "Fotografie",
-        DrinkPhoto: "Fotografie",
-        Price: "Preț",
-        NutritionAndPrep: "Nutriție"
-    };
+    const MAX_SSE_LINES = 5;
 
     const state = {
         menus: [],
         activeMenuId: null,
         activeView: null,
-        activeViewMode: "tree",
+        viewMode: "tree", // "tree" | "text"
         selectedParentId: null,
-        selectedNodeType: "category",
-        summaryTarget: null, // { kind: 'menu' | 'node', id: number }
+        summaryTarget: null, // { kind: "menu" | "node", id: number }
         isDemoRunning: false,
-        sseRefreshTimer: null,
-        toastTimer: null
+        sseRefreshTimer: null
     };
 
-    const dom = {
+    const el = {
         menuSelect: document.getElementById("menu-select"),
         createMenuForm: document.getElementById("create-menu-form"),
         newMenuName: document.getElementById("new-menu-name"),
         btnDemo: document.getElementById("btn-demo"),
-        btnEmptyDemo: document.getElementById("btn-empty-demo"),
-        globalToast: document.getElementById("global-toast"),
-
+        topMessage: document.getElementById("top-message"),
         sseStatus: document.getElementById("sse-status"),
-        sseStatusText: document.getElementById("sse-status-text"),
-        sseFeed: document.getElementById("sse-feed"),
-        btnClearSse: document.getElementById("btn-clear-sse"),
 
-        parentBreadcrumb: document.getElementById("parent-breadcrumb"),
         parentSelect: document.getElementById("parent-select"),
-        nodeTypeTabs: document.getElementById("node-type-tabs"),
+        nodeTypeSelect: document.getElementById("node-type-select"),
         addNodeForm: document.getElementById("add-node-form"),
         btnSubmitNode: document.getElementById("btn-submit-node"),
         addFeedback: document.getElementById("add-feedback"),
@@ -64,45 +45,35 @@
         inputNutritionCalories: document.getElementById("input-nutrition-calories"),
         inputNutritionPrep: document.getElementById("input-nutrition-prep"),
 
-        tabTree: document.getElementById("tab-tree"),
-        tabText: document.getElementById("tab-text"),
-        btnRefreshView: document.getElementById("btn-refresh-view"),
-        btnCopyText: document.getElementById("btn-copy-text"),
+        btnToggleView: document.getElementById("btn-toggle-view"),
         viewEmpty: document.getElementById("view-empty"),
         treeContainer: document.getElementById("tree-container"),
-        textContainer: document.getElementById("text-container"),
-        renderedTextPre: document.getElementById("rendered-text-pre"),
+        renderedText: document.getElementById("rendered-text"),
 
         btnResetSummary: document.getElementById("btn-reset-summary"),
         summaryScope: document.getElementById("summary-scope"),
-        summaryScopeBadge: document.getElementById("summary-scope-badge"),
-        summaryScopeName: document.getElementById("summary-scope-name"),
         summaryEmpty: document.getElementById("summary-empty"),
-        summaryContent: document.getElementById("summary-content"),
+        summaryList: document.getElementById("summary-list"),
         statCategories: document.getElementById("stat-categories"),
         statDrinks: document.getElementById("stat-drinks"),
         statNodes: document.getElementById("stat-nodes"),
-        statLeavesSub: document.getElementById("stat-leaves-sub"),
         statAvgPrice: document.getElementById("stat-avg-price"),
         statPriceRange: document.getElementById("stat-price-range"),
-        statTotalPrice: document.getElementById("stat-total-price"),
         statAvgCalories: document.getElementById("stat-avg-calories"),
-        statTotalCalories: document.getElementById("stat-total-calories"),
         statAvgPrep: document.getElementById("stat-avg-prep"),
-        statTotalPrep: document.getElementById("stat-total-prep")
+
+        sseLog: document.getElementById("sse-log")
     };
 
     /* -------------------- HTTP & Helpers -------------------- */
 
     async function apiFetch(url, options = {}) {
-        const config = { ...options };
-        config.headers = { ...(options.headers || {}) };
+        const config = { ...options, headers: { ...(options.headers || {}) } };
         if (config.body !== undefined) {
             config.headers["Content-Type"] = "application/json";
         }
-
-        const response = await fetch(url, config);
-        const text = await response.text();
+        const res = await fetch(url, config);
+        const text = await res.text();
         let data = null;
         if (text) {
             try {
@@ -111,142 +82,80 @@
                 data = { raw: text };
             }
         }
-
-        if (!response.ok) {
-            const message = (data && data.error) ? data.error : `Eroare server (HTTP ${response.status})`;
-            throw new Error(message);
+        if (!res.ok) {
+            throw new Error((data && data.error) || `Eroare HTTP ${res.status}`);
         }
-
         return data;
     }
 
-    function showToast(message, variant = "info") {
-        if (state.toastTimer) {
-            clearTimeout(state.toastTimer);
-        }
-        dom.globalToast.textContent = message;
-        dom.globalToast.className = `toast toast-${variant}`;
-        state.toastTimer = setTimeout(() => {
-            dom.globalToast.classList.add("hidden");
-        }, 3800);
+    function showMessage(targetEl, text, isError = false) {
+        targetEl.textContent = text;
+        targetEl.className = `status-msg ${isError ? "status-err" : "status-ok"}`;
     }
 
-    function showAddFeedback(message, isError = false) {
-        dom.addFeedback.textContent = message;
-        dom.addFeedback.className = `inline-feedback ${isError ? "feedback-error" : "feedback-success"}`;
+    function clearMessage(targetEl) {
+        targetEl.textContent = "";
+        targetEl.classList.add("hidden");
     }
 
-    function clearAddFeedback() {
-        dom.addFeedback.classList.add("hidden");
-        dom.addFeedback.textContent = "";
+    function fmt2(val) {
+        const n = Number(val);
+        return Number.isFinite(n) ? n.toFixed(2) : "0.00";
     }
 
-    function formatDecimal(value) {
-        const num = Number(value);
-        return Number.isFinite(num) ? num.toFixed(2) : "0.00";
-    }
-
-    function labelForType(type) {
-        return TYPE_LABELS[type] || type || "Element";
-    }
-
-    function isSafeUrl(url) {
-        if (typeof url !== "string") {
-            return false;
-        }
-        const trimmed = url.trim();
-        return trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("data:image/");
-    }
-
-    function isCompositeType(type) {
+    function isComposite(type) {
         return type === "Menu" || type === "Category" || type === "Drink";
     }
 
-    function createPhotoFallbackSvg() {
-        const svgNS = "http://www.w3.org/2000/svg";
-        const svg = document.createElementNS(svgNS, "svg");
-        svg.setAttribute("width", "18");
-        svg.setAttribute("height", "18");
-        svg.setAttribute("viewBox", "0 0 24 24");
-        svg.setAttribute("fill", "none");
-        svg.setAttribute("stroke", "currentColor");
-        svg.setAttribute("stroke-width", "1.5");
-        svg.setAttribute("stroke-linecap", "round");
-        svg.setAttribute("stroke-linejoin", "round");
-        svg.setAttribute("aria-hidden", "true");
-
-        const rect = document.createElementNS(svgNS, "rect");
-        rect.setAttribute("x", "3");
-        rect.setAttribute("y", "3");
-        rect.setAttribute("width", "18");
-        rect.setAttribute("height", "18");
-        rect.setAttribute("rx", "2");
-
-        const circle = document.createElementNS(svgNS, "circle");
-        circle.setAttribute("cx", "8.5");
-        circle.setAttribute("cy", "8.5");
-        circle.setAttribute("r", "1.5");
-
-        const poly = document.createElementNS(svgNS, "polyline");
-        poly.setAttribute("points", "21 15 16 10 5 21");
-
-        svg.append(rect, circle, poly);
-        return svg;
-    }
-
-    /* -------------------- Menus & View Loading -------------------- */
+    /* -------------------- Menus & View -------------------- */
 
     async function loadMenus(preferredMenuId = null) {
         try {
-            const menus = await apiFetch(API_BASE);
-            state.menus = Array.isArray(menus) ? menus : [];
+            const list = await apiFetch(API_BASE);
+            state.menus = Array.isArray(list) ? list : [];
             renderMenuSelect(preferredMenuId);
 
             if (state.activeMenuId != null) {
                 await loadActiveMenu(state.activeMenuId);
             } else {
-                clearActiveMenuView();
+                clearViewAndSummary();
             }
         } catch (err) {
-            showToast(`Nu s-a putut încărca lista de meniuri: ${err.message}`, "error");
+            showMessage(el.topMessage, err.message, true);
         }
     }
 
     function renderMenuSelect(preferredMenuId = null) {
-        dom.menuSelect.innerHTML = "";
-
+        el.menuSelect.innerHTML = "";
         if (state.menus.length === 0) {
-            const emptyOpt = document.createElement("option");
-            emptyOpt.value = "";
-            emptyOpt.textContent = "Fără meniuri";
-            dom.menuSelect.appendChild(emptyOpt);
+            const opt = document.createElement("option");
+            opt.value = "";
+            opt.textContent = "— Niciun meniu —";
+            el.menuSelect.appendChild(opt);
             state.activeMenuId = null;
             return;
         }
 
-        const candidateId = preferredMenuId != null ? Number(preferredMenuId) : state.activeMenuId;
-        const exists = state.menus.some((m) => Number(m.id) === candidateId);
-        state.activeMenuId = exists ? candidateId : Number(state.menus[0].id);
+        const candidate = preferredMenuId != null ? Number(preferredMenuId) : state.activeMenuId;
+        const exists = state.menus.some((m) => Number(m.id) === candidate);
+        state.activeMenuId = exists ? candidate : Number(state.menus[0].id);
 
-        for (const menu of state.menus) {
-            const option = document.createElement("option");
-            option.value = String(menu.id);
-            const count = Number(menu.childrenCount || 0);
-            const suffix = count === 1 ? "1 secțiune" : `${count} secțiuni`;
-            option.textContent = `${menu.name} (${suffix})`;
-            if (Number(menu.id) === state.activeMenuId) {
-                option.selected = true;
+        for (const m of state.menus) {
+            const opt = document.createElement("option");
+            opt.value = String(m.id);
+            opt.textContent = `${m.name} (${m.childrenCount ?? 0})`;
+            if (Number(m.id) === state.activeMenuId) {
+                opt.selected = true;
             }
-            dom.menuSelect.appendChild(option);
+            el.menuSelect.appendChild(opt);
         }
     }
 
     async function loadActiveMenu(menuId, keepSummaryTarget = false) {
         if (menuId == null) {
-            clearActiveMenuView();
+            clearViewAndSummary();
             return;
         }
-
         state.activeMenuId = Number(menuId);
         if (!keepSummaryTarget || !state.summaryTarget) {
             state.summaryTarget = { kind: "menu", id: state.activeMenuId };
@@ -255,55 +164,43 @@
         try {
             const viewData = await apiFetch(`${API_BASE}/${state.activeMenuId}/view`);
             state.activeView = viewData;
-            populateParentControls(viewData.tree);
+            populateParentSelect(viewData.tree);
             renderView();
 
-            if (state.summaryTarget.kind === "node" && nodeExistsInTree(viewData.tree, state.summaryTarget.id)) {
+            if (state.summaryTarget.kind === "node" && nodeExists(viewData.tree, state.summaryTarget.id)) {
                 await loadNodeSummary(state.summaryTarget.id);
             } else {
                 await loadMenuSummary(state.activeMenuId);
             }
         } catch (err) {
-            showToast(`Eroare la încărcarea meniului: ${err.message}`, "error");
+            showMessage(el.topMessage, err.message, true);
         }
     }
 
-    function clearActiveMenuView() {
+    function clearViewAndSummary() {
         state.activeView = null;
         state.selectedParentId = null;
         state.summaryTarget = null;
 
-        dom.parentSelect.innerHTML = "";
-        const opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = "— Niciun nod selectat —";
-        dom.parentSelect.appendChild(opt);
-        renderParentBreadcrumb([]);
+        el.parentSelect.innerHTML = "<option value=\"\">— Selectează un meniu —</option>";
+        el.viewEmpty.classList.remove("hidden");
+        el.treeContainer.classList.add("hidden");
+        el.renderedText.classList.add("hidden");
 
-        dom.viewEmpty.classList.remove("hidden");
-        dom.treeContainer.classList.add("hidden");
-        dom.textContainer.classList.add("hidden");
-        dom.btnCopyText.classList.add("hidden");
-
-        dom.summaryScope.classList.add("hidden");
-        dom.summaryContent.classList.add("hidden");
-        dom.summaryEmpty.classList.remove("hidden");
-        dom.btnResetSummary.classList.add("hidden");
+        el.summaryScope.classList.add("hidden");
+        el.summaryList.classList.add("hidden");
+        el.summaryEmpty.classList.remove("hidden");
+        el.btnResetSummary.classList.add("hidden");
     }
 
-    /* -------------------- Parent Selector & Breadcrumb -------------------- */
+    /* -------------------- Parent Selection -------------------- */
 
     function collectCompositeNodes(node, depth = 0, acc = []) {
         if (!node) {
             return acc;
         }
-        if (isCompositeType(node.type)) {
-            acc.push({
-                id: Number(node.id),
-                type: node.type,
-                name: node.name || `#${node.id}`,
-                depth
-            });
+        if (isComposite(node.type)) {
+            acc.push({ id: Number(node.id), type: node.type, name: node.name || `#${node.id}`, depth });
         }
         if (Array.isArray(node.children)) {
             for (const child of node.children) {
@@ -313,638 +210,377 @@
         return acc;
     }
 
-    function findPathToNode(node, targetId, path = []) {
+    function nodeExists(node, targetId) {
         if (!node) {
-            return null;
+            return false;
         }
-        const nextPath = [...path, node];
         if (Number(node.id) === Number(targetId)) {
-            return nextPath;
+            return true;
         }
-        if (Array.isArray(node.children)) {
-            for (const child of node.children) {
-                const found = findPathToNode(child, targetId, nextPath);
-                if (found) {
-                    return found;
-                }
-            }
-        }
-        return null;
+        return Array.isArray(node.children) && node.children.some((c) => nodeExists(c, targetId));
     }
 
-    function nodeExistsInTree(node, targetId) {
-        return Boolean(findPathToNode(node, targetId));
-    }
-
-    function populateParentControls(rootTree) {
-        const compositeNodes = collectCompositeNodes(rootTree);
-        dom.parentSelect.innerHTML = "";
-
-        if (compositeNodes.length === 0) {
-            const opt = document.createElement("option");
-            opt.value = "";
-            opt.textContent = "— Fără secțiuni disponibile —";
-            dom.parentSelect.appendChild(opt);
+    function populateParentSelect(rootTree) {
+        const nodes = collectCompositeNodes(rootTree);
+        el.parentSelect.innerHTML = "";
+        if (nodes.length === 0) {
+            el.parentSelect.innerHTML = "<option value=\"\">— Fără noduri —</option>";
             state.selectedParentId = null;
-            renderParentBreadcrumb([]);
             return;
         }
 
-        const stillValid = compositeNodes.some((n) => n.id === state.selectedParentId);
-        if (!stillValid) {
-            state.selectedParentId = compositeNodes[0].id;
+        if (!nodes.some((n) => n.id === state.selectedParentId)) {
+            state.selectedParentId = nodes[0].id;
         }
 
-        for (const item of compositeNodes) {
-            const option = document.createElement("option");
-            option.value = String(item.id);
-            const indent = item.depth > 0 ? `${"\u00A0\u00A0".repeat(item.depth)}— ` : "";
-            option.textContent = `${indent}${item.name} (${labelForType(item.type)})`;
-            if (item.id === state.selectedParentId) {
-                option.selected = true;
+        for (const n of nodes) {
+            const opt = document.createElement("option");
+            opt.value = String(n.id);
+            const prefix = n.depth > 0 ? `${"\u00A0\u00A0".repeat(n.depth)}└ ` : "";
+            opt.textContent = `${prefix}[${n.type}] ${n.name} (#${n.id})`;
+            if (n.id === state.selectedParentId) {
+                opt.selected = true;
             }
-            dom.parentSelect.appendChild(option);
+            el.parentSelect.appendChild(opt);
         }
-
-        const path = findPathToNode(rootTree, state.selectedParentId) || [];
-        renderParentBreadcrumb(path);
     }
 
-    function renderParentBreadcrumb(pathNodes) {
-        dom.parentBreadcrumb.innerHTML = "";
-        if (!pathNodes || pathNodes.length === 0) {
-            const empty = document.createElement("span");
-            empty.className = "breadcrumb-empty";
-            empty.textContent = "Selectează un meniu";
-            dom.parentBreadcrumb.appendChild(empty);
-            return;
-        }
-
-        pathNodes.forEach((node, idx) => {
-            if (idx > 0) {
-                const sep = document.createElement("span");
-                sep.className = "breadcrumb-sep";
-                sep.textContent = "/";
-                dom.parentBreadcrumb.appendChild(sep);
-            }
-            const crumb = document.createElement("span");
-            crumb.className = "breadcrumb-crumb";
-            crumb.textContent = node.name || `#${node.id}`;
-            dom.parentBreadcrumb.appendChild(crumb);
-        });
-    }
-
-    function selectParentNode(nodeId) {
+    function selectParent(nodeId) {
         state.selectedParentId = Number(nodeId);
-        dom.parentSelect.value = String(state.selectedParentId);
-        if (state.activeView && state.activeView.tree) {
-            const path = findPathToNode(state.activeView.tree, state.selectedParentId) || [];
-            renderParentBreadcrumb(path);
-        }
-        highlightSelectedNodeInSheet();
+        el.parentSelect.value = String(state.selectedParentId);
+        highlightSelectedParent();
     }
 
-    function highlightSelectedNodeInSheet() {
-        const selectableNodes = dom.treeContainer.querySelectorAll("[data-selectable-id]");
-        for (const el of selectableNodes) {
-            const id = Number(el.dataset.selectableId);
-            const isSelected = id === state.selectedParentId;
-            el.classList.toggle("is-selected", isSelected);
-            const pill = el.querySelector(".selected-pill");
-            if (pill) {
-                pill.classList.toggle("hidden", !isSelected);
-            }
+    function highlightSelectedParent() {
+        const rows = el.treeContainer.querySelectorAll(".node-composite");
+        for (const row of rows) {
+            row.classList.toggle("node-selected", Number(row.dataset.nodeId) === state.selectedParentId);
         }
     }
 
-    /* -------------------- Printed Menu Sheet (<view>) -------------------- */
+    /* -------------------- Tree & Rendered Text (<view>) -------------------- */
 
     function renderView() {
         if (!state.activeView || !state.activeView.tree) {
-            dom.viewEmpty.classList.remove("hidden");
-            dom.treeContainer.classList.add("hidden");
-            dom.textContainer.classList.add("hidden");
-            dom.btnCopyText.classList.add("hidden");
+            el.viewEmpty.classList.remove("hidden");
+            el.treeContainer.classList.add("hidden");
+            el.renderedText.classList.add("hidden");
             return;
         }
 
-        dom.viewEmpty.classList.add("hidden");
+        el.viewEmpty.classList.add("hidden");
+        el.treeContainer.innerHTML = "";
 
-        dom.treeContainer.innerHTML = "";
-        dom.treeContainer.appendChild(renderMenuSheetRoot(state.activeView.tree));
-        highlightSelectedNodeInSheet();
+        const rootList = document.createElement("ul");
+        rootList.appendChild(buildNodeItem(state.activeView.tree));
+        el.treeContainer.appendChild(rootList);
+        highlightSelectedParent();
 
-        dom.renderedTextPre.textContent = state.activeView.renderedText || "";
+        el.renderedText.textContent = state.activeView.renderedText || "";
 
-        if (state.activeViewMode === "tree") {
-            dom.treeContainer.classList.remove("hidden");
-            dom.textContainer.classList.add("hidden");
-            dom.btnCopyText.classList.add("hidden");
+        if (state.viewMode === "tree") {
+            el.treeContainer.classList.remove("hidden");
+            el.renderedText.classList.add("hidden");
+            el.btnToggleView.textContent = "Text randat";
         } else {
-            dom.treeContainer.classList.add("hidden");
-            dom.textContainer.classList.remove("hidden");
-            dom.btnCopyText.classList.remove("hidden");
+            el.treeContainer.classList.add("hidden");
+            el.renderedText.classList.remove("hidden");
+            el.btnToggleView.textContent = "Arbore";
         }
     }
 
-    function renderMenuSheetRoot(menuNode) {
-        const fragment = document.createDocumentFragment();
+    function buildNodeItem(node) {
+        const li = document.createElement("li");
 
-        // Editorial Menu Header
-        const header = document.createElement("div");
-        header.className = "sheet-menu-header";
-        header.dataset.selectableId = String(menuNode.id);
-        header.title = "Click pentru a adăuga categorii sau băuturi în acest meniu";
-        header.addEventListener("click", () => selectParentNode(menuNode.id));
+        if (isComposite(node.type)) {
+            const line = document.createElement("div");
+            line.className = "node-line node-composite";
+            line.dataset.nodeId = String(node.id);
+            line.addEventListener("click", () => selectParent(node.id));
 
-        const topRow = document.createElement("div");
-        topRow.className = "sheet-menu-top";
+            const main = document.createElement("div");
+            main.className = "node-main";
 
-        const overline = document.createElement("span");
-        overline.className = "sheet-overline";
-        overline.textContent = "Selecție de meniu";
+            const tag = document.createElement("span");
+            tag.className = node.type === "Menu" ? "node-tag node-tag-root" : "node-tag";
+            tag.textContent = node.type;
 
-        const actions = createHoverActions(menuNode.id, "Statistici meniu", () => {
-            loadMenuSummary(menuNode.id);
-        });
+            const title = document.createElement("span");
+            title.className = "node-title";
+            title.textContent = node.name || `#${node.id}`;
 
-        topRow.append(overline, actions);
+            main.append(tag, title);
+            line.appendChild(main);
 
-        const title = document.createElement("h1");
-        title.className = "sheet-menu-title";
-        title.textContent = menuNode.name || "Meniu fără titlu";
+            if (node.type === "Category" || node.type === "Drink") {
+                const actions = document.createElement("div");
+                actions.className = "node-actions";
 
-        header.append(topRow, title);
-        fragment.appendChild(header);
-
-        const children = Array.isArray(menuNode.children) ? menuNode.children : [];
-        if (children.length === 0) {
-            const emptyMsg = document.createElement("p");
-            emptyMsg.className = "sheet-category-empty";
-            emptyMsg.textContent = "Meniul este gol. Adaugă prima categorie din panoul din stânga.";
-            fragment.appendChild(emptyMsg);
-            return fragment;
-        }
-
-        for (const child of children) {
-            fragment.appendChild(renderSheetChild(child, 0));
-        }
-
-        return fragment;
-    }
-
-    function renderSheetChild(node, categoryDepth) {
-        if (node.type === "Category") {
-            return renderCategorySection(node, categoryDepth);
-        }
-        if (node.type === "Drink") {
-            return renderDrinkRow(node);
-        }
-        return renderOrphanLeaf(node);
-    }
-
-    function renderCategorySection(categoryNode, depth) {
-        const section = document.createElement("section");
-        section.className = depth > 0 ? "sheet-category sheet-category-nested" : "sheet-category";
-
-        const head = document.createElement("div");
-        head.className = "sheet-category-head";
-        head.dataset.selectableId = String(categoryNode.id);
-        head.title = "Click pentru a selecta această categorie ca destinație";
-        head.addEventListener("click", () => selectParentNode(categoryNode.id));
-
-        const heading = document.createElement("h2");
-        heading.className = "sheet-category-title";
-        heading.textContent = categoryNode.name || "Categorie";
-
-        const actions = createHoverActions(categoryNode.id, "Statistici ramură", () => {
-            loadNodeSummary(categoryNode.id);
-        });
-
-        head.append(heading, actions);
-        section.appendChild(head);
-
-        const children = Array.isArray(categoryNode.children) ? categoryNode.children : [];
-        if (children.length === 0) {
-            const empty = document.createElement("p");
-            empty.className = "sheet-category-empty";
-            empty.textContent = "Nicio băutură în această categorie încă.";
-            section.appendChild(empty);
-            return section;
-        }
-
-        for (const child of children) {
-            section.appendChild(renderSheetChild(child, depth + 1));
-        }
-
-        return section;
-    }
-
-    function renderDrinkRow(drinkNode) {
-        const row = document.createElement("article");
-        row.className = "sheet-drink";
-        row.dataset.selectableId = String(drinkNode.id);
-        row.title = "Click pentru a adăuga note, preț, fotografie sau nutriție acestei băuturi";
-        row.addEventListener("click", () => selectParentNode(drinkNode.id));
-
-        const children = Array.isArray(drinkNode.children) ? drinkNode.children : [];
-        const photos = children.filter((c) => c.type === "DrinkPhotoProxy" || c.type === "DrinkPhoto");
-        const prices = children.filter((c) => c.type === "Price");
-        const notes = children.filter((c) => c.type === "FlavorNote");
-        const nutritions = children.filter((c) => c.type === "NutritionAndPrep");
-        const nestedSections = children.filter((c) => isCompositeType(c.type));
-
-        // Optional clean square thumbnail on the left
-        if (photos.length > 0) {
-            const primaryPhoto = photos[0];
-            const url = (primaryPhoto.details && primaryPhoto.details.imageUrl) || "";
-            const thumbLink = document.createElement(isSafeUrl(url) ? "a" : "div");
-            thumbLink.className = "drink-thumb-link";
-
-            if (isSafeUrl(url)) {
-                thumbLink.href = url;
-                thumbLink.target = "_blank";
-                thumbLink.rel = "noopener noreferrer";
-                thumbLink.title = url;
-                thumbLink.addEventListener("click", (e) => e.stopPropagation());
-
-                const img = document.createElement("img");
-                img.className = "drink-thumb-img";
-                img.alt = drinkNode.name || "Fotografie băutură";
-                img.loading = "lazy";
-                img.src = url;
-                img.addEventListener("error", () => {
-                    thumbLink.innerHTML = "";
-                    thumbLink.appendChild(createPhotoFallbackSvg());
+                const btnParent = document.createElement("button");
+                btnParent.type = "button";
+                btnParent.className = "link-btn";
+                btnParent.textContent = "Selectează părinte";
+                btnParent.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    selectParent(node.id);
                 });
-                thumbLink.appendChild(img);
-            } else {
-                thumbLink.appendChild(createPhotoFallbackSvg());
+
+                const btnSummary = document.createElement("button");
+                btnSummary.type = "button";
+                btnSummary.className = "link-btn";
+                btnSummary.textContent = "Summary";
+                btnSummary.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    loadNodeSummary(node.id);
+                });
+
+                actions.append(btnParent, btnSummary);
+                line.appendChild(actions);
             }
 
-            row.appendChild(thumbLink);
-        }
+            li.appendChild(line);
 
-        const content = document.createElement("div");
-        content.className = "drink-content";
-
-        // Top line: Drink Name ........ Price (monospace right-aligned)
-        const topline = document.createElement("div");
-        topline.className = "drink-topline";
-
-        const nameEl = document.createElement("span");
-        nameEl.className = "drink-name";
-        nameEl.textContent = drinkNode.name || "Băutură";
-        topline.appendChild(nameEl);
-
-        if (prices.length > 0) {
-            const leader = document.createElement("span");
-            leader.className = "drink-leader";
-            leader.setAttribute("aria-hidden", "true");
-            topline.appendChild(leader);
-
-            const priceGroup = document.createElement("span");
-            priceGroup.className = "drink-prices";
-            for (const p of prices) {
-                const details = p.details || {};
-                const priceEl = document.createElement("span");
-                priceEl.className = "drink-price";
-                priceEl.textContent = `${formatDecimal(details.amount)} ${details.currency || "RON"}`;
-                priceGroup.appendChild(priceEl);
+            if (Array.isArray(node.children) && node.children.length > 0) {
+                const ul = document.createElement("ul");
+                for (const child of node.children) {
+                    ul.appendChild(buildNodeItem(child));
+                }
+                li.appendChild(ul);
             }
-            topline.appendChild(priceGroup);
+            return li;
         }
 
-        content.appendChild(topline);
-
-        // Tasting / Flavor Notes (italic under drink name)
-        if (notes.length > 0) {
-            const notesWrap = document.createElement("div");
-            notesWrap.className = "drink-notes";
-
-            for (const note of notes) {
-                const details = note.details || {};
-                const p = document.createElement("p");
-                p.className = "drink-note";
-                p.textContent = details.formattedText ?? details.rawText ?? "";
-                if (details.rawText) {
-                    p.title = `Original: ${details.rawText}`;
-                }
-
-                if (details.formatType && details.formatType !== "NONE") {
-                    const styleTag = document.createElement("span");
-                    styleTag.className = "note-style-tag";
-                    styleTag.textContent = details.formatType;
-                    p.appendChild(styleTag);
-                }
-
-                notesWrap.appendChild(p);
-            }
-
-            content.appendChild(notesWrap);
-        }
-
-        // Bottom meta row: Nutrition/Prep + extra photos + discreet hover actions
-        const metaRow = document.createElement("div");
-        metaRow.className = "drink-meta-row";
-
-        const metaLeft = document.createElement("div");
-        metaLeft.className = "drink-meta";
-
-        for (const nut of nutritions) {
-            const details = nut.details || {};
-            const span = document.createElement("span");
-            span.textContent = `${details.calories ?? 0} kcal · ${details.prepTimeMinutes ?? 0} min`;
-            metaLeft.appendChild(span);
-        }
-
-        if (photos.length > 1) {
-            photos.slice(1).forEach((extra, index) => {
-                const url = (extra.details && extra.details.imageUrl) || "";
-                if (isSafeUrl(url)) {
-                    const link = document.createElement("a");
-                    link.className = "drink-extra-photo";
-                    link.href = url;
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
-                    link.textContent = `Foto ${index + 2}`;
-                    link.addEventListener("click", (e) => e.stopPropagation());
-                    metaLeft.appendChild(link);
-                }
-            });
-        }
-
-        const actions = createHoverActions(drinkNode.id, "Statistici ramură", () => {
-            loadNodeSummary(drinkNode.id);
-        });
-
-        metaRow.append(metaLeft, actions);
-        content.appendChild(metaRow);
-
-        for (const nested of nestedSections) {
-            content.appendChild(renderSheetChild(nested, 1));
-        }
-
-        row.appendChild(content);
-        return row;
-    }
-
-    function renderOrphanLeaf(node) {
-        const div = document.createElement("div");
-        div.className = "sheet-orphan-leaf";
+        // Leaf node
+        const leaf = document.createElement("div");
+        leaf.className = "leaf-line";
         const details = node.details || {};
+
         if (node.type === "FlavorNote") {
-            div.textContent = details.formattedText ?? details.rawText ?? "";
-        } else if (node.type === "Price") {
-            div.textContent = `${formatDecimal(details.amount)} ${details.currency || "RON"}`;
-        } else if (node.type === "NutritionAndPrep") {
-            div.textContent = `${details.calories ?? 0} kcal · ${details.prepTimeMinutes ?? 0} min`;
+            const tag = document.createElement("span");
+            tag.className = "node-tag";
+            tag.textContent = details.formatType && details.formatType !== "NONE"
+                ? `FlavorNote (${details.formatType})`
+                : "FlavorNote";
+
+            const text = document.createElement("span");
+            text.className = "leaf-note";
+            text.textContent = details.formattedText ?? details.rawText ?? "";
+            leaf.append(tag, text);
         } else if (node.type === "DrinkPhotoProxy" || node.type === "DrinkPhoto") {
-            div.textContent = details.imageUrl || "Fotografie";
+            const tag = document.createElement("span");
+            tag.className = "node-tag";
+            tag.textContent = "Foto";
+
+            const text = document.createElement("span");
+            text.className = "mono";
+            text.textContent = details.imageUrl || "";
+            leaf.append(tag, text);
+        } else if (node.type === "Price") {
+            const tag = document.createElement("span");
+            tag.className = "node-tag";
+            tag.textContent = "Preț";
+
+            const text = document.createElement("span");
+            text.className = "mono";
+            text.textContent = `${fmt2(details.amount)} ${details.currency || "RON"}`;
+            leaf.append(tag, text);
+        } else if (node.type === "NutritionAndPrep") {
+            const tag = document.createElement("span");
+            tag.className = "node-tag";
+            tag.textContent = "Nutriție";
+
+            const text = document.createElement("span");
+            text.className = "mono";
+            text.textContent = `${details.calories ?? 0} kcal, ${details.prepTimeMinutes ?? 0} min`;
+            leaf.append(tag, text);
         } else {
-            div.textContent = `${labelForType(node.type)} (#${node.id})`;
+            leaf.textContent = `${node.type} (#${node.id})`;
         }
-        return div;
+
+        li.appendChild(leaf);
+        return li;
     }
 
-    function createHoverActions(nodeId, summaryLabel, onSummaryClick) {
-        const wrap = document.createElement("div");
-        wrap.className = "hover-actions";
-
-        const selectedPill = document.createElement("span");
-        selectedPill.className = "selected-pill hidden";
-        selectedPill.textContent = "Selectat";
-
-        const summaryBtn = document.createElement("button");
-        summaryBtn.type = "button";
-        summaryBtn.className = "btn-subtle-action";
-        summaryBtn.textContent = summaryLabel;
-        summaryBtn.addEventListener("click", (event) => {
-            event.stopPropagation();
-            onSummaryClick();
-        });
-
-        wrap.append(selectedPill, summaryBtn);
-        return wrap;
-    }
-
-    /* -------------------- Summary Spec Ticket (<summary>) -------------------- */
+    /* -------------------- Summary (<summary>) -------------------- */
 
     async function loadMenuSummary(menuId) {
         state.summaryTarget = { kind: "menu", id: Number(menuId) };
         try {
-            const summary = await apiFetch(`${API_BASE}/${menuId}/summary`);
-            renderSummary(summary, false);
+            const data = await apiFetch(`${API_BASE}/${menuId}/summary`);
+            renderSummary(data, false);
         } catch (err) {
-            showToast(`Nu s-a putut calcula rezumatul: ${err.message}`, "error");
+            showMessage(el.topMessage, err.message, true);
         }
     }
 
     async function loadNodeSummary(nodeId) {
         state.summaryTarget = { kind: "node", id: Number(nodeId) };
         try {
-            const summary = await apiFetch(`${API_BASE}/nodes/${nodeId}/summary`);
-            renderSummary(summary, true);
+            const data = await apiFetch(`${API_BASE}/nodes/${nodeId}/summary`);
+            renderSummary(data, true);
         } catch (err) {
-            showToast(`Nu s-a putut calcula rezumatul ramurii: ${err.message}`, "error");
+            showMessage(el.topMessage, err.message, true);
         }
     }
 
     function renderSummary(summary, isSubtree) {
         if (!summary) {
-            dom.summaryEmpty.classList.remove("hidden");
-            dom.summaryContent.classList.add("hidden");
-            dom.summaryScope.classList.add("hidden");
-            dom.btnResetSummary.classList.add("hidden");
+            el.summaryEmpty.classList.remove("hidden");
+            el.summaryList.classList.add("hidden");
+            el.summaryScope.classList.add("hidden");
+            el.btnResetSummary.classList.add("hidden");
             return;
         }
 
-        dom.summaryEmpty.classList.add("hidden");
-        dom.summaryContent.classList.remove("hidden");
-        dom.summaryScope.classList.remove("hidden");
+        el.summaryEmpty.classList.add("hidden");
+        el.summaryList.classList.remove("hidden");
+        el.summaryScope.classList.remove("hidden");
+        el.summaryScope.textContent = `${isSubtree ? "Subarbore" : "Meniu"}: ${summary.rootType} — ${summary.rootName || `#${summary.rootId}`}`;
+        el.btnResetSummary.classList.toggle("hidden", !isSubtree || state.activeMenuId == null);
 
-        dom.summaryScopeBadge.textContent = isSubtree
-            ? `Ramură · ${labelForType(summary.rootType)}`
-            : labelForType(summary.rootType);
-        dom.summaryScopeName.textContent = summary.rootName || `#${summary.rootId}`;
-
-        if (isSubtree && state.activeMenuId != null) {
-            dom.btnResetSummary.classList.remove("hidden");
-        } else {
-            dom.btnResetSummary.classList.add("hidden");
-        }
-
-        dom.statCategories.textContent = String(summary.totalCategories ?? 0);
-        dom.statDrinks.textContent = String(summary.totalDrinks ?? 0);
-        dom.statNodes.textContent = String(summary.totalNodes ?? 0);
-        dom.statLeavesSub.textContent =
-            `${summary.totalFlavorNotes ?? 0} note · ${summary.totalPhotos ?? 0} foto`;
-
-        dom.statAvgPrice.textContent = `${formatDecimal(summary.averagePrice)} RON`;
-        dom.statPriceRange.textContent =
-            `${formatDecimal(summary.minPrice)} – ${formatDecimal(summary.maxPrice)} RON`;
-        dom.statTotalPrice.textContent = `${formatDecimal(summary.totalPrice)} RON`;
-
-        dom.statAvgCalories.textContent = `${formatDecimal(summary.averageCalories)} kcal`;
-        dom.statTotalCalories.textContent = `${summary.totalCalories ?? 0} kcal`;
-
-        dom.statAvgPrep.textContent = `${formatDecimal(summary.averagePrepTimeMinutes)} min`;
-        dom.statTotalPrep.textContent = `${summary.totalPrepTimeMinutes ?? 0} min`;
+        el.statCategories.textContent = String(summary.totalCategories ?? 0);
+        el.statDrinks.textContent = String(summary.totalDrinks ?? 0);
+        el.statNodes.textContent = String(summary.totalNodes ?? 0);
+        el.statAvgPrice.textContent = `${fmt2(summary.averagePrice)} RON`;
+        el.statPriceRange.textContent = `${fmt2(summary.minPrice)} / ${fmt2(summary.maxPrice)} RON`;
+        el.statAvgCalories.textContent = `${fmt2(summary.averageCalories)} kcal`;
+        el.statAvgPrep.textContent = `${fmt2(summary.averagePrepTimeMinutes)} min`;
     }
 
     /* -------------------- Add Forms (<add>) -------------------- */
 
-    function switchNodeType(type) {
-        state.selectedNodeType = type;
-        clearAddFeedback();
+    function updateDynamicFields() {
+        const type = el.nodeTypeSelect.value;
+        clearMessage(el.addFeedback);
 
-        const buttons = dom.nodeTypeTabs.querySelectorAll(".type-item");
-        for (const btn of buttons) {
-            const isActive = btn.dataset.type === type;
-            btn.classList.toggle("active", isActive);
-            btn.setAttribute("aria-selected", String(isActive));
-        }
-
-        dom.fieldsSection.classList.add("hidden");
-        dom.fieldsFlavorNote.classList.add("hidden");
-        dom.fieldsPhoto.classList.add("hidden");
-        dom.fieldsPrice.classList.add("hidden");
-        dom.fieldsNutrition.classList.add("hidden");
+        el.fieldsSection.classList.add("hidden");
+        el.fieldsFlavorNote.classList.add("hidden");
+        el.fieldsPhoto.classList.add("hidden");
+        el.fieldsPrice.classList.add("hidden");
+        el.fieldsNutrition.classList.add("hidden");
 
         if (type === "category") {
-            dom.fieldsSection.classList.remove("hidden");
-            dom.sectionNameLabel.textContent = "Denumire categorie";
-            dom.inputSectionName.placeholder = "ex. Espresso Bar";
+            el.fieldsSection.classList.remove("hidden");
+            el.sectionNameLabel.textContent = "Nume categorie";
+            el.inputSectionName.placeholder = "ex. Espresso Bar";
         } else if (type === "drink") {
-            dom.fieldsSection.classList.remove("hidden");
-            dom.sectionNameLabel.textContent = "Denumire băutură";
-            dom.inputSectionName.placeholder = "ex. Gingerbread Oat Latte";
+            el.fieldsSection.classList.remove("hidden");
+            el.sectionNameLabel.textContent = "Nume băutură";
+            el.inputSectionName.placeholder = "ex. Flat White";
         } else if (type === "flavor-note") {
-            dom.fieldsFlavorNote.classList.remove("hidden");
+            el.fieldsFlavorNote.classList.remove("hidden");
         } else if (type === "photo") {
-            dom.fieldsPhoto.classList.remove("hidden");
+            el.fieldsPhoto.classList.remove("hidden");
         } else if (type === "price") {
-            dom.fieldsPrice.classList.remove("hidden");
+            el.fieldsPrice.classList.remove("hidden");
         } else if (type === "nutrition") {
-            dom.fieldsNutrition.classList.remove("hidden");
+            el.fieldsNutrition.classList.remove("hidden");
         }
     }
 
-    async function handleCreateMenu(event) {
-        event.preventDefault();
-        const name = dom.newMenuName.value.trim();
+    async function handleCreateMenu(e) {
+        e.preventDefault();
+        const name = el.newMenuName.value.trim();
         if (!name) {
-            showToast("Introdu un nume pentru noul meniu.", "error");
+            showMessage(el.topMessage, "Introdu un nume pentru meniu.", true);
             return;
         }
-
         try {
             const created = await apiFetch(API_BASE, {
                 method: "POST",
                 body: JSON.stringify({ name })
             });
-            dom.newMenuName.value = "";
+            el.newMenuName.value = "";
             state.selectedParentId = Number(created.id);
-            showToast(`Meniul „${created.name}” a fost creat.`, "success");
+            showMessage(el.topMessage, `Meniul „${created.name}” a fost creat.`, false);
             await loadMenus(created.id);
         } catch (err) {
-            showToast(`Nu s-a putut crea meniul: ${err.message}`, "error");
+            showMessage(el.topMessage, err.message, true);
         }
     }
 
-    async function handleAddNode(event) {
-        event.preventDefault();
-        clearAddFeedback();
+    async function handleAddNode(e) {
+        e.preventDefault();
+        clearMessage(el.addFeedback);
 
-        const parentId = Number(dom.parentSelect.value);
+        const parentId = Number(el.parentSelect.value);
         if (!parentId) {
-            showAddFeedback("Selectează mai întâi o destinație din meniu.", true);
+            showMessage(el.addFeedback, "Selectează mai întâi un nod părinte.", true);
             return;
         }
 
-        let endpoint = "";
-        let payload = null;
+        const type = el.nodeTypeSelect.value;
+        let url = "";
+        let body = null;
 
-        if (state.selectedNodeType === "category" || state.selectedNodeType === "drink") {
-            const name = dom.inputSectionName.value.trim();
+        if (type === "category" || type === "drink") {
+            const name = el.inputSectionName.value.trim();
             if (!name) {
-                showAddFeedback("Completează denumirea elementului.", true);
+                showMessage(el.addFeedback, "Câmpul nume este obligatoriu.", true);
                 return;
             }
-            endpoint = state.selectedNodeType === "category"
+            url = type === "category"
                 ? `${API_BASE}/nodes/${parentId}/categories`
                 : `${API_BASE}/nodes/${parentId}/drinks`;
-            payload = { name };
-        } else if (state.selectedNodeType === "flavor-note") {
-            const text = dom.inputFlavorText.value.trim();
-            const formatType = dom.inputFlavorFormat.value;
+            body = { name };
+        } else if (type === "flavor-note") {
+            const text = el.inputFlavorText.value.trim();
             if (!text) {
-                showAddFeedback("Completează descrierea aromei.", true);
+                showMessage(el.addFeedback, "Textul notei este obligatoriu.", true);
                 return;
             }
-            endpoint = `${API_BASE}/nodes/${parentId}/flavor-notes`;
-            payload = { text, formatType };
-        } else if (state.selectedNodeType === "photo") {
-            const imageUrl = dom.inputPhotoUrl.value.trim();
+            url = `${API_BASE}/nodes/${parentId}/flavor-notes`;
+            body = { text, formatType: el.inputFlavorFormat.value };
+        } else if (type === "photo") {
+            const imageUrl = el.inputPhotoUrl.value.trim();
             if (!imageUrl) {
-                showAddFeedback("Introdu adresa URL a imaginii.", true);
+                showMessage(el.addFeedback, "Introdu numele sau URL-ul imaginii.", true);
                 return;
             }
-            endpoint = `${API_BASE}/nodes/${parentId}/photos`;
-            payload = { imageUrl };
-        } else if (state.selectedNodeType === "price") {
-            const rawAmount = dom.inputPriceAmount.value;
-            const amount = Number(rawAmount);
-            const currency = dom.inputPriceCurrency.value.trim() || "RON";
-            if (rawAmount === "" || !Number.isFinite(amount) || amount < 0) {
-                showAddFeedback("Introdu un preț valid (>= 0).", true);
+            url = `${API_BASE}/nodes/${parentId}/photos`;
+            body = { imageUrl };
+        } else if (type === "price") {
+            const raw = el.inputPriceAmount.value;
+            const amount = Number(raw);
+            if (raw === "" || !Number.isFinite(amount) || amount < 0) {
+                showMessage(el.addFeedback, "Introdu un preț valid (>= 0).", true);
                 return;
             }
-            endpoint = `${API_BASE}/nodes/${parentId}/prices`;
-            payload = { amount, currency };
-        } else if (state.selectedNodeType === "nutrition") {
-            const rawCalories = dom.inputNutritionCalories.value;
-            const rawPrep = dom.inputNutritionPrep.value;
-            const calories = Number.parseInt(rawCalories, 10);
-            const prepTimeMinutes = Number.parseInt(rawPrep, 10);
-            if (rawCalories === "" || rawPrep === "" || Number.isNaN(calories) || Number.isNaN(prepTimeMinutes) || calories < 0 || prepTimeMinutes < 0) {
-                showAddFeedback("Introdu valori întregi (>= 0) pentru calorii și timp.", true);
+            url = `${API_BASE}/nodes/${parentId}/prices`;
+            body = { amount, currency: el.inputPriceCurrency.value.trim() || "RON" };
+        } else if (type === "nutrition") {
+            const cRaw = el.inputNutritionCalories.value;
+            const pRaw = el.inputNutritionPrep.value;
+            const calories = Number.parseInt(cRaw, 10);
+            const prepTimeMinutes = Number.parseInt(pRaw, 10);
+            if (cRaw === "" || pRaw === "" || Number.isNaN(calories) || Number.isNaN(prepTimeMinutes) || calories < 0 || prepTimeMinutes < 0) {
+                showMessage(el.addFeedback, "Introdu calorii și minute valide (>= 0).", true);
                 return;
             }
-            endpoint = `${API_BASE}/nodes/${parentId}/nutrition`;
-            payload = { calories, prepTimeMinutes };
+            url = `${API_BASE}/nodes/${parentId}/nutrition`;
+            body = { calories, prepTimeMinutes };
         }
 
-        dom.btnSubmitNode.disabled = true;
+        el.btnSubmitNode.disabled = true;
         try {
-            const created = await apiFetch(endpoint, {
+            const created = await apiFetch(url, {
                 method: "POST",
-                body: JSON.stringify(payload)
+                body: JSON.stringify(body)
             });
+            el.inputSectionName.value = "";
+            el.inputFlavorText.value = "";
+            el.inputPhotoUrl.value = "";
+            el.inputPriceAmount.value = "";
+            el.inputNutritionCalories.value = "";
+            el.inputNutritionPrep.value = "";
 
-            resetActiveAddInputs();
-
-            const createdLabel = created.name || created.formattedText || created.imageUrl
-                || (created.amount != null ? `${formatDecimal(created.amount)} ${created.currency}` : "")
-                || (created.calories != null ? `${created.calories} kcal, ${created.prepTimeMinutes} min` : "");
-
-            showAddFeedback(`Adăugat: ${labelForType(created.type)}${createdLabel ? ` — ${createdLabel}` : ""}.`, false);
-
+            showMessage(el.addFeedback, `Adăugat ${created.type} (#${created.id}).`, false);
             await loadMenus(state.activeMenuId);
         } catch (err) {
-            showAddFeedback(err.message, true);
+            showMessage(el.addFeedback, err.message, true);
         } finally {
-            dom.btnSubmitNode.disabled = false;
+            el.btnSubmitNode.disabled = false;
         }
-    }
-
-    function resetActiveAddInputs() {
-        dom.inputSectionName.value = "";
-        dom.inputFlavorText.value = "";
-        dom.inputPhotoUrl.value = "";
-        dom.inputPriceAmount.value = "";
-        dom.inputNutritionCalories.value = "";
-        dom.inputNutritionPrep.value = "";
     }
 
     /* -------------------- Demo Menu Loader -------------------- */
@@ -953,303 +589,164 @@
         if (state.isDemoRunning) {
             return;
         }
-
         state.isDemoRunning = true;
-        dom.btnDemo.disabled = true;
-        if (dom.btnEmptyDemo) {
-            dom.btnEmptyDemo.disabled = true;
-        }
-        const originalText = dom.btnDemo.textContent;
-        dom.btnDemo.textContent = "Se pregătește...";
-        showToast("Se încarcă selecția demo...", "info");
+        el.btnDemo.disabled = true;
+        el.btnDemo.textContent = "Se creează...";
+
+        const post = (url, body) => apiFetch(url, { method: "POST", body: JSON.stringify(body) });
 
         try {
-            const postJson = (url, body) => apiFetch(url, {
-                method: "POST",
-                body: JSON.stringify(body)
-            });
+            const menu = await post(API_BASE, { name: "Meniu de Iarnă" });
 
-            const menu = await postJson(API_BASE, { name: "Meniu de Iarnă — Roastery & Bar" });
+            const espresso = await post(`${API_BASE}/nodes/${menu.id}/categories`, { name: "Espresso Bar" });
 
-            // Categoria 1: Espresso Bar
-            const espressoBar = await postJson(`${API_BASE}/nodes/${menu.id}/categories`, {
-                name: "Espresso Bar"
-            });
-
-            const latte = await postJson(`${API_BASE}/nodes/${espressoBar.id}/drinks`, {
-                name: "Gingerbread Oat Latte"
-            });
-            await postJson(`${API_BASE}/nodes/${latte.id}/flavor-notes`, {
-                text: "Note calde de turtă dulce, scorțișoară și espresso prăjit mediu",
-                formatType: "QUOTE"
-            });
-            await postJson(`${API_BASE}/nodes/${latte.id}/photos`, {
-                imageUrl: "https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=400"
-            });
-            await postJson(`${API_BASE}/nodes/${latte.id}/prices`, {
-                amount: 21.5,
-                currency: "RON"
-            });
-            await postJson(`${API_BASE}/nodes/${latte.id}/nutrition`, {
-                calories: 195,
-                prepTimeMinutes: 4
-            });
-
-            const flatWhite = await postJson(`${API_BASE}/nodes/${espressoBar.id}/drinks`, {
-                name: "Single Origin Flat White"
-            });
-            await postJson(`${API_BASE}/nodes/${flatWhite.id}/flavor-notes`, {
-                text: "Etiopia Yirgacheffe · note florale de iasomie și bergamotă",
+            const flatWhite = await post(`${API_BASE}/nodes/${espresso.id}/drinks`, { name: "Flat White" });
+            await post(`${API_BASE}/nodes/${flatWhite.id}/flavor-notes`, {
+                text: "Etiopia Yirgacheffe, note de iasomie și citrice",
                 formatType: "UPPERCASE"
             });
-            await postJson(`${API_BASE}/nodes/${flatWhite.id}/photos`, {
-                imageUrl: "https://images.unsplash.com/photo-1572442388796-11668a67e53d?w=400"
-            });
-            await postJson(`${API_BASE}/nodes/${flatWhite.id}/prices`, {
-                amount: 18.5,
-                currency: "RON"
-            });
-            await postJson(`${API_BASE}/nodes/${flatWhite.id}/nutrition`, {
-                calories: 115,
-                prepTimeMinutes: 3
-            });
+            await post(`${API_BASE}/nodes/${flatWhite.id}/photos`, { imageUrl: "flat-white.jpg" });
+            await post(`${API_BASE}/nodes/${flatWhite.id}/prices`, { amount: 18.5, currency: "RON" });
+            await post(`${API_BASE}/nodes/${flatWhite.id}/nutrition`, { calories: 115, prepTimeMinutes: 3 });
 
-            // Categoria 2: Signature Cocktails
-            const cocktails = await postJson(`${API_BASE}/nodes/${menu.id}/categories`, {
-                name: "Signature Cocktails"
-            });
-
-            const negroni = await postJson(`${API_BASE}/nodes/${cocktails.id}/drinks`, {
-                name: "Spiced Orange Negroni"
-            });
-            await postJson(`${API_BASE}/nodes/${negroni.id}/flavor-notes`, {
-                text: "Infuzie de portocală caramelizată, cuișoare și bitter artizanal",
+            const latte = await post(`${API_BASE}/nodes/${espresso.id}/drinks`, { name: "Gingerbread Oat Latte" });
+            await post(`${API_BASE}/nodes/${latte.id}/flavor-notes`, {
+                text: "Note calde de turtă dulce și scorțișoară",
                 formatType: "QUOTE"
             });
-            await postJson(`${API_BASE}/nodes/${negroni.id}/photos`, {
-                imageUrl: "https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?w=400"
+            await post(`${API_BASE}/nodes/${latte.id}/photos`, { imageUrl: "gingerbread-latte.jpg" });
+            await post(`${API_BASE}/nodes/${latte.id}/prices`, { amount: 21.5, currency: "RON" });
+            await post(`${API_BASE}/nodes/${latte.id}/nutrition`, { calories: 195, prepTimeMinutes: 4 });
+
+            const cocktails = await post(`${API_BASE}/nodes/${menu.id}/categories`, { name: "Signature Cocktails" });
+
+            const negroni = await post(`${API_BASE}/nodes/${cocktails.id}/drinks`, { name: "Spiced Orange Negroni" });
+            await post(`${API_BASE}/nodes/${negroni.id}/flavor-notes`, {
+                text: "Portocală caramelizată, cuișoare și bitter artizanal",
+                formatType: "QUOTE"
             });
-            await postJson(`${API_BASE}/nodes/${negroni.id}/prices`, {
-                amount: 38.0,
-                currency: "RON"
-            });
-            await postJson(`${API_BASE}/nodes/${negroni.id}/nutrition`, {
-                calories: 220,
-                prepTimeMinutes: 6
-            });
+            await post(`${API_BASE}/nodes/${negroni.id}/photos`, { imageUrl: "spiced-negroni.jpg" });
+            await post(`${API_BASE}/nodes/${negroni.id}/prices`, { amount: 38.0, currency: "RON" });
+            await post(`${API_BASE}/nodes/${negroni.id}/nutrition`, { calories: 220, prepTimeMinutes: 6 });
 
             state.selectedParentId = Number(menu.id);
             state.summaryTarget = { kind: "menu", id: Number(menu.id) };
             await loadMenus(menu.id);
-            showToast("Meniul demo a fost creat cu 2 categorii și 3 băuturi.", "success");
+            showMessage(el.topMessage, "Meniul demo a fost încărcat.", false);
         } catch (err) {
-            showToast(`Eroare la crearea meniului demo: ${err.message}`, "error");
+            showMessage(el.topMessage, err.message, true);
         } finally {
             state.isDemoRunning = false;
-            dom.btnDemo.disabled = false;
-            if (dom.btnEmptyDemo) {
-                dom.btnEmptyDemo.disabled = false;
-            }
-            dom.btnDemo.textContent = originalText;
+            el.btnDemo.disabled = false;
+            el.btnDemo.textContent = "Încarcă Meniu Demo";
         }
     }
 
-    /* -------------------- SSE Live Journal -------------------- */
+    /* -------------------- SSE (Observer) -------------------- */
 
     function connectSse() {
-        const eventSource = new EventSource(SSE_URL);
+        const source = new EventSource(SSE_URL);
 
-        eventSource.onopen = () => {
-            dom.sseStatus.className = "live-indicator live-connected";
-            dom.sseStatusText.textContent = "Live";
+        source.onopen = () => {
+            el.sseStatus.textContent = "Live";
+            el.sseStatus.className = "sse-badge sse-live";
         };
 
-        eventSource.onerror = () => {
-            dom.sseStatus.className = "live-indicator live-error";
-            dom.sseStatusText.textContent = "Reconectare";
+        source.onerror = () => {
+            el.sseStatus.textContent = "Offline";
+            el.sseStatus.className = "sse-badge sse-offline";
         };
 
-        eventSource.addEventListener("menu-update", handleSseMessage);
-        eventSource.onmessage = handleSseMessage;
+        source.addEventListener("menu-update", onSseEvent);
+        source.onmessage = onSseEvent;
     }
 
-    function handleSseMessage(event) {
+    function onSseEvent(event) {
         let payload;
         try {
             payload = JSON.parse(event.data);
         } catch {
-            payload = { type: "Actualizare", name: event.data };
+            payload = { type: "Event", name: event.data };
         }
 
-        appendSseFeedItem(payload);
+        appendSseLog(payload);
 
         if (!state.isDemoRunning) {
-            scheduleLiveRefresh();
-        }
-    }
-
-    function appendSseFeedItem(payload) {
-        const placeholder = dom.sseFeed.querySelector(".activity-empty");
-        if (placeholder) {
-            placeholder.remove();
-        }
-
-        const item = document.createElement("li");
-        item.className = "activity-item";
-
-        const time = document.createElement("span");
-        time.className = "activity-time";
-        time.textContent = new Date().toLocaleTimeString("ro-RO", {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit"
-        });
-
-        const textWrap = document.createElement("div");
-        textWrap.className = "activity-text";
-
-        const kind = document.createElement("span");
-        kind.className = "activity-kind";
-        kind.textContent = labelForType(payload.type);
-
-        const detail = document.createTextNode(` — ${describeSsePayload(payload)}`);
-        textWrap.append(kind, detail);
-
-        item.append(time, textWrap);
-        dom.sseFeed.prepend(item);
-
-        while (dom.sseFeed.children.length > MAX_SSE_ITEMS) {
-            dom.sseFeed.lastElementChild.remove();
-        }
-    }
-
-    function describeSsePayload(p) {
-        if (p.name) {
-            return `„${p.name}”`;
-        }
-        if (p.formattedText || p.text) {
-            return p.formattedText || p.text;
-        }
-        if (p.imageUrl) {
-            return "imagine adăugată";
-        }
-        if (p.amount != null) {
-            return `${formatDecimal(p.amount)} ${p.currency || "RON"}`;
-        }
-        if (p.calories != null || p.prepTimeMinutes != null) {
-            return `${p.calories ?? 0} kcal, ${p.prepTimeMinutes ?? 0} min`;
-        }
-        return `element #${p.id ?? "?"}`;
-    }
-
-    function scheduleLiveRefresh() {
-        if (state.sseRefreshTimer) {
-            clearTimeout(state.sseRefreshTimer);
-        }
-        state.sseRefreshTimer = setTimeout(async () => {
-            try {
-                const menus = await apiFetch(API_BASE);
-                state.menus = Array.isArray(menus) ? menus : [];
-                renderMenuSelect(state.activeMenuId);
-                if (state.activeMenuId != null) {
-                    await loadActiveMenu(state.activeMenuId, true);
+            if (state.sseRefreshTimer) {
+                clearTimeout(state.sseRefreshTimer);
+            }
+            state.sseRefreshTimer = setTimeout(async () => {
+                try {
+                    const list = await apiFetch(API_BASE);
+                    state.menus = Array.isArray(list) ? list : [];
+                    renderMenuSelect(state.activeMenuId);
+                    if (state.activeMenuId != null) {
+                        await loadActiveMenu(state.activeMenuId, true);
+                    }
+                } catch {
+                    // ignoră erorile tranzitorii
                 }
-            } catch {
-                // Ignoră erorile tranzitorii de refresh
-            }
-        }, 250);
+            }, 250);
+        }
     }
 
-    /* -------------------- Event Bindings & Init -------------------- */
-
-    function bindEvents() {
-        dom.menuSelect.addEventListener("change", () => {
-            const val = dom.menuSelect.value;
-            if (val) {
-                state.selectedParentId = Number(val);
-                loadActiveMenu(Number(val), false);
-            }
-        });
-
-        dom.createMenuForm.addEventListener("submit", handleCreateMenu);
-        dom.btnDemo.addEventListener("click", handleLoadDemoMenu);
-        if (dom.btnEmptyDemo) {
-            dom.btnEmptyDemo.addEventListener("click", handleLoadDemoMenu);
+    function appendSseLog(p) {
+        const empty = el.sseLog.querySelector(".empty-log");
+        if (empty) {
+            empty.remove();
         }
 
-        dom.parentSelect.addEventListener("change", () => {
-            const val = Number(dom.parentSelect.value);
-            if (val) {
-                selectParentNode(val);
+        const time = new Date().toLocaleTimeString("ro-RO");
+        const detail = p.name
+            || p.formattedText
+            || p.text
+            || p.imageUrl
+            || (p.amount != null ? `${fmt2(p.amount)} ${p.currency || "RON"}` : null)
+            || (p.calories != null ? `${p.calories} kcal, ${p.prepTimeMinutes ?? 0} min` : `#${p.id ?? "?"}`);
+
+        const li = document.createElement("li");
+        li.textContent = `[${time}] ${p.type || "Node"}: ${detail}`;
+        el.sseLog.prepend(li);
+
+        while (el.sseLog.children.length > MAX_SSE_LINES) {
+            el.sseLog.lastElementChild.remove();
+        }
+    }
+
+    /* -------------------- Init -------------------- */
+
+    function init() {
+        el.menuSelect.addEventListener("change", () => {
+            if (el.menuSelect.value) {
+                state.selectedParentId = Number(el.menuSelect.value);
+                loadActiveMenu(Number(el.menuSelect.value), false);
             }
         });
 
-        dom.nodeTypeTabs.addEventListener("click", (event) => {
-            const btn = event.target.closest(".type-item");
-            if (btn && btn.dataset.type) {
-                switchNodeType(btn.dataset.type);
+        el.createMenuForm.addEventListener("submit", handleCreateMenu);
+        el.btnDemo.addEventListener("click", handleLoadDemoMenu);
+
+        el.parentSelect.addEventListener("change", () => {
+            if (el.parentSelect.value) {
+                selectParent(Number(el.parentSelect.value));
             }
         });
 
-        dom.addNodeForm.addEventListener("submit", handleAddNode);
+        el.nodeTypeSelect.addEventListener("change", updateDynamicFields);
+        el.addNodeForm.addEventListener("submit", handleAddNode);
 
-        dom.tabTree.addEventListener("click", () => {
-            state.activeViewMode = "tree";
-            dom.tabTree.classList.add("active");
-            dom.tabTree.setAttribute("aria-selected", "true");
-            dom.tabText.classList.remove("active");
-            dom.tabText.setAttribute("aria-selected", "false");
+        el.btnToggleView.addEventListener("click", () => {
+            state.viewMode = state.viewMode === "tree" ? "text" : "tree";
             renderView();
         });
 
-        dom.tabText.addEventListener("click", () => {
-            state.activeViewMode = "text";
-            dom.tabText.classList.add("active");
-            dom.tabText.setAttribute("aria-selected", "true");
-            dom.tabTree.classList.remove("active");
-            dom.tabTree.setAttribute("aria-selected", "false");
-            renderView();
-        });
-
-        dom.btnRefreshView.addEventListener("click", () => {
-            if (state.activeMenuId != null) {
-                loadActiveMenu(state.activeMenuId, true);
-            } else {
-                loadMenus();
-            }
-        });
-
-        dom.btnCopyText.addEventListener("click", async () => {
-            const text = dom.renderedTextPre.textContent || "";
-            if (!text) {
-                return;
-            }
-            try {
-                await navigator.clipboard.writeText(text);
-                showToast("Textul brut a fost copiat.", "success");
-            } catch {
-                showToast("Copierea în clipboard nu este disponibilă.", "error");
-            }
-        });
-
-        dom.btnResetSummary.addEventListener("click", () => {
+        el.btnResetSummary.addEventListener("click", () => {
             if (state.activeMenuId != null) {
                 loadMenuSummary(state.activeMenuId);
             }
         });
 
-        dom.btnClearSse.addEventListener("click", () => {
-            dom.sseFeed.innerHTML = "";
-            const placeholder = document.createElement("li");
-            placeholder.className = "activity-empty";
-            placeholder.textContent = "Jurnal golit. Se așteaptă modificări noi.";
-            dom.sseFeed.appendChild(placeholder);
-        });
-    }
-
-    function init() {
-        bindEvents();
-        switchNodeType("category");
+        updateDynamicFields();
         connectSse();
         loadMenus();
     }
